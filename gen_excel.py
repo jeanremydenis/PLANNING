@@ -78,9 +78,12 @@ def style_day_cell(cell, code, rem_full=False):
 row = 4
 for w in range(1, 9):
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+    tj_lbl = S.LABEL[S.TROISJ[w]]
+    ch = S.prev_tj(w)
+    ch_lbl = f'{S.LABEL[ch]} (+5 j enchaînés)' if ch in S.FT else f'{S.LABEL[ch]} (+{S.contract(ch)} j enchaînés)'
     c = ws.cell(row=row, column=1,
                 value=f'SEMAINE {w}   —   REM semaine complète : {S.LABEL[S.REM[w]]}'
-                      f'   —   Week-end de 3 jours : {S.LABEL[S.TROISJ[w]]}')
+                      f'   —   Week-end de 3 jours : {tj_lbl}   —   Chainage semaine {w+1 if w < 8 else 1} : {ch_lbl}')
     c.fill, c.font, c.alignment = F_H1, WHITE, CENTER
     row += 1
     hdr = ['Infirmière'] + DAYS
@@ -208,7 +211,7 @@ notes = [
     'Chaque infirmière est planifiée sur ses jours contractuels : 100 % = 5 j/semaine, 80 % = 4 j, 60 % = 3 j (postes + REM).',
     'Les journées non postées (« en plus ») sont des journées REM : poste sans horaire attitré, en renfort/remplacement.',
     'Une infirmière différente chaque semaine est en REM toute la semaine (rotation sur les 8) ; chacune a sa semaine complète de REM.',
-    "Chaque infirmière bénéficie d'un week-end de 3 jours (samedi-dimanche-lundi) une fois par cycle, en semaine sans samedi travaillé.",
+    "Chaque infirmière bénéficie d'un week-end de 3 jours (samedi-dimanche-lundi) une fois par cycle, en semaine sans samedi travaillé : le lundi n'est pas posé, l'IDE enchaîne ses jours de travail (mardi → samedi) la semaine suivante.",
     'Repos consécutifs de 2 jours dont un dimanche garantis au minimum tous les 15 jours (samedi non travaillé une semaine sur 2 → bloc samedi-dimanche).',
     "Jours de repos variables d'une semaine à l'autre ; les congés (9-10 semaines/an) se positionnent en semaines dédiées, couvertes par la REM.",
 ]
@@ -263,12 +266,12 @@ sections = [
         'Enchaînement soir → matin le lendemain interdit, sauf vendredi soir → samedi matin (indissociable de la règle du vendredi).',
         '2 jours de repos consécutifs dont un dimanche au minimum tous les 15 jours (garantis par le bloc samedi-dimanche des semaines sans samedi travaillé).',
         'Jours de repos en semaine différents chaque semaine (4 à 6 configurations différentes par infirmière sur le cycle).',
-        'Week-end de 3 jours (samedi-dimanche-lundi) pour chaque infirmière une fois par cycle.',
+        "Week-end de 3 jours (samedi-dimanche-lundi) pour chaque infirmière une fois par cycle : le lundi n'est pas posé, il est compensé par le samedi travaillé de la semaine suivante (5 jours consécutifs mardi-samedi pour les 100 %).",
     ]),
     ("Hypothèses et points d'attention", [
         'Chaque IDE couvre exactement ses jours contractuels : 100 % = 5 j/semaine (postes + REM), 80 % = 4 j, 60 % = 3 j.',
         "L'unité ouvre 27 postes/semaine pour une équipe de 32-34 jours contractuels hors REM : l'écart (≈ 5 à 7 journées/semaine) constitue le poste REM flottant, qui absorbera aussi les remplacements pendant les 9-10 semaines de CP annuelles (posées en semaines dédiées).",
-        "La semaine du week-end de 3 jours (sam-dim-lun) comprend 4 jours au lieu de 5 pour l'IDE concernée : le lundi est posé en congé.",
+        "Le week-end de 3 jours (sam-dim-lun) ne coûte aucun jour : le lundi n'est pas posé, l'IDE 100 % enchaîne 5 jours de travail consécutifs (mardi-samedi) la semaine suivante ; les 80 %/60 % enchaînent leurs 4/3 jours (mardi-vendredi/jeudi).",
         'Les horaires précis (heures de début/fin des phases matin/soir) restent à paramétrer selon le fonctionnement de l\'unité.',
         'Les noms IDE 1 à IDE 8 sont à remplacer par les noms réels ; le cycle est reproductible à l\'identique.',
     ]),

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Trame de travail 8 semaines - equipe dialyse.
-100% = 5 jours contractuels/semaine, 80% = 4, 60% = 3.
-Jours contractuels = postes + CP (le surplus structurel est en CP)."""
+100% = 5 jours/semaine, 80% = 4, 60% = 3 (postes + REM).
+Week-end de 3 jours sam-dim-lun : le lundi n'est pas pose, l'IDE
+enchaine 5 jours de travail (mardi-samedi) la semaine suivante."""
 import random
 from collections import defaultdict
 
@@ -27,6 +28,10 @@ TROISJ = {1: 'F4', 2: 'F2', 3: 'F6', 4: 'F3', 5: 'F5', 6: 'F1', 7: 'P1', 8: 'P2'
 CONTRACT = {**{n: 5 for n in FT}, 'P1': 4, 'P2': 3}
 
 
+def contract(n):
+    return 5 if n in FT else (4 if n == 'P1' else 3)
+
+
 def sat_group(w):
     return GA if w % 2 == 1 else GB
 
@@ -36,24 +41,37 @@ def rot(lst, k):
     return lst[k:] + lst[:k]
 
 
-def contract(n):
-    return 5 if n in FT else (4 if n == 'P1' else 3)
+def prev_tj(w):
+    """IDE qui enchaine 5 jours apres son WE de 3 jours (semaine w)."""
+    return TROISJ[w - 1 if w > 1 else 8]
+
+
+def chain_days(n):
+    """Jours travailles obligatoires de la semaine de chainage."""
+    if n in FT:
+        return ['Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
+    if n == 'P1':
+        return ['Mardi', 'Mercredi', 'Jeudi', 'Vendredi']
+    return ['Mardi', 'Mercredi', 'Jeudi']
 
 
 def week_quota(w, cum_rem, rng):
-    """Objectifs de POSTES par infirmiere pour la semaine w.
-    Jours contractuels = postes + REM. Somme des postes = 27."""
+    """Objectifs de POSTES par infirmiere pour la semaine w."""
     sg, rem, tj = sat_group(w), REM[w], TROISJ[w]
+    ch = prev_tj(w)
     t = {n: 0 for n in NURSES}
+    forced = {ch: len(chain_days(ch))}
     if rem != 'P1':
         t['P1'] = 4
     if rem != 'P2':
         t['P2'] = 3
-    others_ft = [n for n in FT if n != rem]
-    need = 27 - t['P1'] - t['P2']
-    base = {n: (3 if n == tj else 4) for n in others_ft}
-    diff = need - sum(base.values())
-    cand = [n for n in others_ft if n != tj]
+    for n, v in forced.items():
+        t[n] = v
+    others_ft = [n for n in FT if n != rem and n not in forced]
+    need = 27 - t['P1'] - t['P2'] - sum(v for n, v in forced.items() if n not in ('P1', 'P2'))
+    base = {n: 4 for n in others_ft}
+    diff = need - 4 * len(others_ft)
+    cand = [n for n in others_ft]
     rng.shuffle(cand)
     order_dn = sorted(cand, key=lambda n: cum_rem[n])
     rng.shuffle(cand)
@@ -65,7 +83,7 @@ def week_quota(w, cum_rem, rng):
             base[n] -= 1
             diff += 1
         i += 1
-        if i > 50:
+        if i > 60:
             return None
     i = 0
     while diff > 0:
@@ -74,43 +92,21 @@ def week_quota(w, cum_rem, rng):
             base[n] += 1
             diff -= 1
         i += 1
-        if i > 50:
+        if i > 60:
             return None
-    # variations pour varier les semaines : +1/-1 par paires (5 postes <-> 3 postes)
-    if rng.random() < 0.85:
-        cand_up = [n for n in others_ft if base[n] == 4 and n != tj]
-        cand_dn = [n for n in others_ft if base[n] == 4]
-        if len(cand_up) >= 2:
-            rng.shuffle(cand_up)
-            up = max(cand_up, key=lambda n: cum_rem[n])
-            rest_dn = [n for n in cand_dn if n != up]
-            rng.shuffle(rest_dn)
-            dn = min(rest_dn, key=lambda n: cum_rem[n])
-            base[up] += 1
-            base[dn] -= 1
     for n in others_ft:
         if not 3 <= base[n] <= 5:
             return None
         t[n] = base[n]
     t[rem] = 0
-    # garde-fous de faisabilite par jour
-    non_sat_ft = [n for n in others_ft if n not in sg]
-    sat_ft = [n for n in others_ft if n in sg]
-    wed_supply = (len(non_sat_ft) + sum(1 for n in sat_ft if t[n] >= 4)
-                  + (1 if 'P1' in t and t['P1'] > 0 else 0)
-                  + (1 if 'P2' in t and t['P2'] > 0 else 0))
-    if wed_supply < 6:
+    if sum(t.values()) != 27:
         return None
-    mon_supply = (len(others_ft) + (1 if 'P1' in t and t['P1'] > 0 and tj != 'P1' else 0)
-                  + (1 if 'P2' in t and t['P2'] > 0 and tj != 'P2' else 0))
-    if mon_supply < 6:
-        return None
-    assert sum(t.values()) == 27, (w, t)
     return t
 
 
 def solve_week(w, rng, gcount, prev_rest, cum_rem):
     sg, rem, tj = sat_group(w), REM[w], TROISJ[w]
+    ch = prev_tj(w)
     workers = [n for n in NURSES if n != rem]
     t = week_quota(w, cum_rem, rng)
     if t is None:
@@ -128,17 +124,31 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
         days[n].add('Vendredi')
         wcodes[n].append(code)
 
-    posts = [(d, c) for d in DAYS for c in POSTS[d] if (d, c) not in assign]
-
     sg_set = set(sg)
     eve = defaultdict(set)
+    ch_days = set(chain_days(ch)) if ch else set()
+
+    # lundi : exactement 6 postes pour 6 disponibles (REM + chainage exclus)
+    mon_avail = [n for n in workers if n != ch]
+    rng.shuffle(mon_avail)
+    for code, n in zip(['SM1', 'SM2', 'UASm'], mon_avail[:3]):
+        assign[('Lundi', code)] = n
+        days[n].add('Lundi')
+        wcodes[n].append(code)
+    for code, n in zip(['SA1', 'SA2', 'UASa'], mon_avail[3:]):
+        assign[('Lundi', code)] = n
+        days[n].add('Lundi')
+        eve[n].add('Lundi')
+        wcodes[n].append(code)
+
+    posts = [(d, c) for d in DAYS for c in POSTS[d] if (d, c) not in assign]
 
     def can(n, d, c):
         if d in days[n] or len(days[n]) + 1 > t[n]:
             return False
         if d == 'Samedi':
             return False
-        if d == 'Lundi' and n == tj:
+        if n == ch and d not in ch_days:
             return False
         if d == 'Vendredi':
             if (c in EVE) != (n in sg_set):
@@ -209,7 +219,7 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
         if len(days[n]) != t[n]:
             return None
 
-    # construction des cellules completes : postes + REM + Repos (pas de CP)
+    # cellules completes : postes + REM + Repos (pas de CP)
     week = {}
     for (d, c), n in filled.items():
         week[(n, d)] = c
@@ -219,20 +229,19 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
             for i, d in enumerate(DAYS):
                 cells[(n, d)] = 'REM' if i < contract(n) else 'Repos'
             continue
-        budget = contract(n) - (1 if (n == tj and n in FT) else 0)
-        rem_left = budget - sum(1 for (nn, d) in week if nn == n)
+        budget = contract(n) - sum(1 for (nn, d) in week if nn == n)
         free = [d for d in DAYS if d not in ('Samedi', 'Dimanche')
                 and (n, d) not in week]
-        if n == tj:
+        if n == ch:
             free = [d for d in free if d != 'Lundi']
         order_free = free[:]
         rng.shuffle(order_free)
         rem_days = set()
         for d in order_free:
-            if rem_left > 0:
+            if budget > 0:
                 rem_days.add(d)
-                rem_left -= 1
-        if rem_left > 0:
+                budget -= 1
+        if budget > 0:
             return None
         for d in DAYS:
             if (n, d) in week:
@@ -283,16 +292,17 @@ def build(seed):
 
 def validate(weeks):
     errs = []
+    postset = {'SM1', 'SM2', 'SM3', 'UASm', 'SA1', 'SA2', 'SA3', 'UASa'}
     for w in range(1, 9):
         week = weeks[w]
+        tj = TROISJ[w]
+        ch = prev_tj(w)
         want = {(d, c) for d in DAYS for c in POSTS[d]}
-        got = {(d, c) for (n, d), c in week.items() if c in
-               {'SM1', 'SM2', 'SM3', 'UASm', 'SA1', 'SA2', 'SA3', 'UASa'}}
+        got = {(d, c) for (n, d), c in week.items() if c in postset}
         if want != got:
             errs.append(f'S{w}: couverture incorrecte ({len(got)} vs {len(want)})')
         if any(c == 'CP' for c in week.values()):
             errs.append(f'S{w}: cellules CP interdites')
-        tj = TROISJ[w]
         sg = sat_group(w)
         sat_n = {n for (n, d), c in week.items() if d == 'Samedi' and c not in ('Repos', 'REM')}
         if sat_n != set(sg):
@@ -305,23 +315,24 @@ def validate(weeks):
         rem = REM[w]
         for n in NURSES:
             cells_n = {d: c for (nn, d), c in week.items() if nn == n}
-            posts_n = [d for d, c in cells_n.items()
-                       if c in {'SM1', 'SM2', 'SM3', 'UASm', 'SA1', 'SA2', 'SA3', 'UASa'}]
+            posts_n = sorted(d for d, c in cells_n.items() if c in postset)
             n_rem = sum(1 for c in cells_n.values() if c == 'REM')
             if n == rem:
                 if posts_n or n_rem != contract(n):
                     errs.append(f'S{w}: REM {n} incorrecte ({posts_n}, {n_rem} REM)')
-            else:
-                cible = contract(n) - (1 if (n == tj and n in FT) else 0)
-                if len(posts_n) + n_rem != cible:
-                    errs.append(f'S{w} {n}: {len(posts_n)} postes + {n_rem} REM != {cible} jours')
+                continue
+            if len(posts_n) + n_rem != contract(n):
+                errs.append(f'S{w} {n}: {len(posts_n)} postes + {n_rem} REM != {contract(n)} jours')
             if len(posts_n) != len(set(posts_n)):
                 errs.append(f'S{w} {n}: 2 postes le meme jour')
-        if week.get((tj, 'Lundi')) != 'Repos' or week.get((tj, 'Samedi')) != 'Repos':
-            errs.append(f'S{w}: WE 3j (sam-dim-lun) {tj} non respecte')
+            if n == ch:
+                if cells_n.get('Lundi') != 'Repos':
+                    errs.append(f'S{w} {n}: chainage, lundi non repos')
+                if posts_n != sorted(chain_days(n)):
+                    errs.append(f'S{w} {n}: chainage incorrect ({posts_n})')
         for n in NURSES:
             lst = [(d, c) for (nn, d), c in week.items()
-                   if nn == n and c not in ('Repos', 'CP', 'REM')]
+                   if nn == n and c in postset]
             for d, c in lst:
                 i = DAY_IDX[d]
                 if c in EVE and i + 1 < 6:
@@ -337,11 +348,13 @@ def validate(weeks):
                     if any(d2 == pv and c2 in EVE for d2, c2 in lst):
                         errs.append(f'S{w} {n}: matin {d} apres soir {pv}')
         if sum(1 for (nn, d), c in week.items() if nn == rem and c == 'REM') != contract(rem):
-            errs.append(f'S{w}: REM {rem} incomplet')
+            errs.append(f'S{w}: REM {rem} incomplte')
+        if tj == ch:
+            errs.append(f'S{w}: tj et chainage meme infirmiere')
     for n in NURSES:
         ws = sorted(w for w in range(1, 9)
-                    if any((n, d) in weeks[w] and weeks[w][(n, d)] not in
-                           ('Repos', 'REM') and d == 'Samedi' for d in DAYS))
+                    if any((n, d) in weeks[w] and weeks[w][(n, d)] in postset
+                           and d == 'Samedi' for d in DAYS))
         if n in FT:
             exp = [w for w in range(1, 9) if w % 2 == (1 if n in GA else 0)]
             if ws != exp:
@@ -351,8 +364,8 @@ def validate(weeks):
     if sorted(REM.values()) != sorted(NURSES):
         errs.append('REM: rotation incorrecte')
     for w in range(1, 9):
-        if REM[w] == TROISJ[w]:
-            errs.append(f'S{w}: REM et WE 3j meme infirmiere')
+        if REM[w] == TROISJ[w] or REM[w] == prev_tj(w):
+            errs.append(f'S{w}: conflit REM / WE3j / chainage')
     for n in NURSES:
         ws = [w for w in range(1, 9) if TROISJ[w] == n]
         if len(ws) != 1:

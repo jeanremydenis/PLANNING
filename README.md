@@ -16,7 +16,7 @@ Cycle de 8 semaines pour 6 IDE à 100 %, 1 IDE à 80 % et 1 IDE à 60 %.
 - Jours de repos hebdomadaires différents d'une semaine à l'autre ; enchaînement soir → matin interdit (sauf ven soir → sam matin).
 - 100 % = 5 jours/semaine, 80 % = 4 jours, 60 % = 3 jours : chaque IDE couvre exactement ses jours contractuels (postes + journées REM).
 - REM : poste flottant « en plus » (journées non postées) ; une infirmière différente chaque semaine y passe la semaine complète (rotation des 8).
-- Week-end de 3 jours (samedi-dimanche-lundi) pour chaque infirmière, une fois par cycle.
+- Week-end de 3 jours (samedi-dimanche-lundi) pour chaque infirmière, une fois par cycle : le lundi n'est pas posé, l'IDE 100 % enchaîne 5 jours de travail consécutifs (mardi-samedi) la semaine suivante ; les 80 %/60 % enchaînent leurs 4/3 jours.
 
 ## Couleurs
 SM1/SM2/SM3 bleu clair · SA1/SA2/UASa rose pâle · UASm orange · UASa jaune · REM vert fluo · Repos/CP vert foncé.
