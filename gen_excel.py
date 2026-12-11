@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Generation du fichier Excel de la trame 8 semaines."""
+import json
+from collections import defaultdict
+import solveur as S
+from openpyxl import Workbook
+from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+
+DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche']
+EVE_CODES = {'SA1', 'SA2', 'SA3', 'UASa'}
+
+F_SM = PatternFill('solid', fgColor='ADD8E6')      # bleu clair
+F_SA = PatternFill('solid', fgColor='FFC0CB')      # rose pâle
+F_UASM = PatternFill('solid', fgColor='FFC000')    # orange
+F_UASA = PatternFill('solid', fgColor='FFFF00')    # jaune
+F_REM = PatternFill('solid', fgColor='00FF00')     # vert fluo
+F_REPOS = PatternFill('solid', fgColor='006400')   # vert foncé
+F_H1 = PatternFill('solid', fgColor='2F5597')
+F_H2 = PatternFill('solid', fgColor='4472C4')
+F_CHK = PatternFill('solid', fgColor='F2F2F2')
+
+THIN = Side(style='thin', color='BFBFBF')
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+CENTER = Alignment(horizontal='center', vertical='center')
+WHITE = Font(color='FFFFFF', bold=True)
+
+data = json.load(open('/workspace/trame_dialyse/trame.json'))
+weeks = {}
+for w, dd in data.items():
+    weeks[int(w)] = {(n, d): c for k, c in dd.items() for n, d in [k.split('|')]}
+assert not S.validate(weeks), 'trame invalide'
+
+wb = Workbook()
+
+# ---------------------------------------------------------------- trame
+ws = wb.active
+ws.title = 'Trame 8 semaines'
+ws.sheet_view.showGridLines = False
+ws.column_dimensions['A'].width = 17
+for i in range(2, 9):
+    ws.column_dimensions[get_column_letter(i)].width = 12.5
+
+ws.merge_cells('A1:H1')
+c = ws['A1']
+c.value = 'TRAME DE TRAVAIL — ÉQUIPE DIALYSE — CYCLE DE 8 SEMAINES'
+c.font = Font(bold=True, size=14, color='1F3864')
+c.alignment = CENTER
+ws.merge_cells('A2:H2')
+c = ws['A2']
+c.value = ('Lundi/Mercredi/Vendredi : 3 matins + 3 soirs  •  '
+           'Mardi/Jeudi/Samedi : 3 matins, pas de soir  •  Dimanche : non travaillé')
+c.font = Font(italic=True, size=9, color='595959')
+c.alignment = CENTER
+
+row = 4
+for w in range(1, 9):
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+    c = ws.cell(row=row, column=1,
+                value=f'SEMAINE {w}   —   REM (poste sans horaire attitré) : {S.LABEL[S.REM[w]]}')
+    c.fill, c.font, c.alignment = F_H1, WHITE, CENTER
+    row += 1
+    hdr = ['Infirmière'] + DAYS
+    for j, v in enumerate(hdr, start=1):
+        c = ws.cell(row=row, column=j, value=v)
+        c.fill, c.font, c.alignment, c.border = F_H2, WHITE, CENTER, BORDER
+    row += 1
+    for n in S.NURSES:
+        c = ws.cell(row=row, column=1, value=S.LABEL[n])
+        c.border = BORDER
+        c.font = Font(bold=True, size=10)
+        for j, d in enumerate(DAYS, start=2):
+            cell = ws.cell(row=row, column=j)
+            cell.alignment, cell.border = CENTER, BORDER
+            if d == 'Dimanche':
+                cell.value, cell.fill, cell.font = 'Repos', F_REPOS, Font(color='FFFFFF', size=9)
+                continue
+            if S.REM[w] == n:
+                cell.value, cell.fill, cell.font = 'REM', F_REM, Font(bold=True, size=9)
+                continue
+            code = weeks[w].get((n, d))
+            if code is None:
+                cell.value, cell.fill, cell.font = 'Repos', F_REPOS, Font(color='FFFFFF', size=9)
+                continue
+            cell.value = code
+            cell.font = Font(size=9)
+            if code.startswith('SM'):
+                cell.fill = F_SM
+            elif code in ('SA1', 'SA2', 'SA3'):
+                cell.fill = F_SA
+            elif code == 'UASm':
+                cell.fill = F_UASM
+            elif code == 'UASa':
+                cell.fill = F_UASA
+        row += 1
+    for lbl, is_eve in (('Couverture matin', False), ('Couverture soir', True)):
+        c = ws.cell(row=row, column=1, value=lbl)
+        c.font = Font(italic=True, size=8, color='595959')
+        c.border = BORDER
+        for j, d in enumerate(DAYS, start=2):
+            cell = ws.cell(row=row, column=j)
+            cell.border, cell.alignment = BORDER, CENTER
+            cell.fill = F_CHK
+            if d == 'Dimanche':
+                cell.value, cell.font = '—', Font(color='9E9E9E', size=8)
+                continue
+            need = 3 if (is_eve and d in ('Lundi', 'Mercredi', 'Vendredi')) else \
+                   (0 if is_eve else 3)
+            got = sum(1 for (n, dd), code in weeks[w].items()
+                      if dd == d and (code in EVE_CODES) == is_eve)
+            if need == 0:
+                cell.value, cell.font = 'fermé', Font(color='9E9E9E', size=8)
+            else:
+                ok = got == need
+                cell.value = f'{got}/{need}'
+                cell.font = Font(size=8, bold=True,
+                                 color='006100' if ok else '9C0006')
+        row += 1
+    row += 1
+
+ws.freeze_panes = 'B4'
+ws.page_setup.orientation = 'landscape'
+ws.page_setup.fitToWidth = 1
+ws.page_setup.fitToHeight = 0
+
+# ---------------------------------------------------------------- synthese
+sy = wb.create_sheet('Synthèse')
+sy.sheet_view.showGridLines = False
+sy.merge_cells('A1:O1')
+c = sy['A1']
+c.value = 'SYNTHÈSE PAR INFIRMIÈRE — CYCLE DE 8 SEMAINES'
+c.font = Font(bold=True, size=13, color='1F3864')
+c.alignment = CENTER
+
+g = defaultdict(lambda: defaultdict(int))
+tot = defaultdict(int)
+ev = defaultdict(int)
+sat = defaultdict(list)
+restpats = defaultdict(set)
+wdays = defaultdict(dict)
+for w in range(1, 9):
+    dn = defaultdict(list)
+    for (n, d), code in weeks[w].items():
+        g[n][code] += 1
+        tot[n] += 1
+        wdays[w][n] = d
+        if code in S.EVE:
+            ev[n] += 1
+        dn[n].append(d)
+    for n in S.NURSES:
+        if S.REM[w] != n:
+            restpats[n].add(tuple(sorted(set(S.DAYS[:5]) - set(dn.get(n, [])))))
+    for n in S.NURSES:
+        if 'Samedi' in dn.get(n, []):
+            sat[n].append(w)
+
+ETP = {n: ('100 %' if n in S.FT else ('80 %' if n == 'P1' else '60 %')) for n in S.NURSES}
+cols = ['Infirmière', 'ETP', 'Semaine REM', 'Week-end de 3 jours',
+        'Samedis travaillés', 'Nb samedis', 'SM1', 'SM2', 'SM3', 'UASm',
+        'SA1', 'SA2', 'UASa', 'Soirs', 'Jours travaillés']
+for j, v in enumerate(cols, start=1):
+    c = sy.cell(row=3, column=j, value=v)
+    c.fill, c.font, c.alignment, c.border = F_H2, WHITE, CENTER, BORDER
+r = 4
+rem_week = {v: k for k, v in S.REM.items()}
+tj_week = {v: k for k, v in S.TROISJ.items()}
+for n in S.NURSES:
+    vals = [S.LABEL[n], ETP[n], f'S{rem_week[n]}',
+            f'S{tj_week[n]} (ven-dim)',
+            ', '.join(f'S{x}' for x in sat[n]) or '—', len(sat[n]),
+            g[n]['SM1'], g[n]['SM2'], g[n]['SM3'], g[n]['UASm'],
+            g[n]['SA1'], g[n]['SA2'], g[n]['UASa'], ev[n], tot[n]]
+    for j, v in enumerate(vals, start=1):
+        c = sy.cell(row=r, column=j, value=v)
+        c.border = BORDER
+        c.alignment = CENTER if j > 1 else Alignment(vertical='center')
+    r += 1
+c = sy.cell(row=r, column=1, value='ÉQUIPE')
+c.font = Font(bold=True)
+for j, v in enumerate(['', '', '8 sem.', '8 semaines', '24', sum(len(v) for v in sat.values()),
+                       sum(g[n]['SM1'] for n in S.NURSES), sum(g[n]['SM2'] for n in S.NURSES),
+                       sum(g[n]['SM3'] for n in S.NURSES), sum(g[n]['UASm'] for n in S.NURSES),
+                       sum(g[n]['SA1'] for n in S.NURSES), sum(g[n]['SA2'] for n in S.NURSES),
+                       sum(g[n]['UASa'] for n in S.NURSES), sum(ev.values()),
+                       sum(tot.values())], start=2):
+    c = sy.cell(row=r, column=j, value=v)
+    c.font = Font(bold=True)
+    c.alignment, c.border = CENTER, BORDER
+    c.fill = F_CHK
+sy.column_dimensions['A'].width = 16
+for i in range(2, 16):
+    sy.column_dimensions[get_column_letter(i)].width = 12
+
+r += 2
+notes = [
+    'Chaque infirmière effectue une semaine complète de REM (rotation sur les 8 semaines) : poste sans horaire attitré.',
+    'Chaque infirmière bénéficie d\'un week-end de 3 jours (vendredi-dimanche) une fois par cycle, en semaine sans samedi travaillé.',
+    'Jours de repos hebdomadaires variables d\'une semaine à l\'autre pour chaque infirmière.',
+    'Repos consécutifs de 2 jours dont un dimanche garantis au minimum tous les 15 jours (samedi non travaillé une semaine sur 2 → bloc samedi-dimanche).',
+]
+for txt in notes:
+    sy.merge_cells(start_row=r, start_column=1, end_row=r, end_column=15)
+    c = sy.cell(row=r, column=1, value='• ' + txt)
+    c.font = Font(size=9, color='404040')
+    r += 1
+
+# ---------------------------------------------------------------- legende
+lg = wb.create_sheet('Légende et règles')
+lg.sheet_view.showGridLines = False
+lg.column_dimensions['A'].width = 16
+lg.column_dimensions['B'].width = 62
+lg.column_dimensions['C'].width = 16
+lg.merge_cells('A1:C1')
+c = lg['A1']
+c.value = 'LÉGENDE ET RÈGLES DE LA TRAME'
+c.font = Font(bold=True, size=13, color='1F3864')
+
+legend = [
+    ('SM1 / SM2 / SM3', 'Poste du matin — secteurs 1, 2, 3 (tous les jours ; le secteur 3 existe mar/jeu/sam)', F_SM, '000000'),
+    ('SA1 / SA2 / SA3', 'Poste du soir — secteurs 1, 2, 3 (lun/mer/ven uniquement ; SA3 prévu mais non utilisé : pas de soir mar-jeu-sam)', F_SA, '000000'),
+    ('UASm', 'Poste du matin « UAS » (lun/mer/ven)', F_UASM, '000000'),
+    ('UASa', 'Poste du soir « UAS » (lun/mer/ven)', F_UASA, '000000'),
+    ('REM', 'Semaine complète sans horaire attitré (poste flottant : remplacements, absences, tâches transverses). Rotation : chaque infirmière une semaine par cycle.', F_REM, '000000'),
+    ('Repos / CP', 'Jour de repos hebdomadaire ou de congé (les CP se positionnent sur ces plages ou en semaines dédiées)', F_REPOS, 'FFFFFF'),
+]
+r = 3
+for code, desc, fill, fg in legend:
+    c = lg.cell(row=r, column=1, value=code)
+    c.fill, c.font, c.alignment, c.border = fill, Font(bold=True, color=fg, size=9), CENTER, BORDER
+    c = lg.cell(row=r, column=2, value=desc)
+    c.font = Font(size=9)
+    c.alignment = Alignment(wrap_text=True, vertical='center')
+    r += 1
+
+r += 1
+sections = [
+    ('Besoins couverts chaque semaine', [
+        'Lundi, mercredi, vendredi : 3 infirmières le matin (SM1, SM2, UASm) et 3 le soir (SA1, SA2, UASa).',
+        'Mardi, jeudi, samedi : 3 infirmières le matin (SM1, SM2, SM3), aucun poste du soir.',
+        'Dimanche : unité non travaillée (colonne affichée comme les samedis non travaillés).',
+        'Soit 27 postes par semaine, tous couverts par la trame.',
+    ]),
+    ('Règles intégrées', [
+        'Travail du matin ou du soir uniquement, un seul poste par jour.',
+        'Pas de travail le dimanche.',
+        '1 samedi travaillé sur 2 : semaines impaires = IDE 1-2-3, semaines paires = IDE 4-5-6 ; chaque IDE à 100 % travaille donc exactement 4 samedis par cycle, jamais deux de suite.',
+        'Pas de samedi travaillé pour les postes à 80 % et 60 % (24 samedis du cycle = 4 × 6 temps pleins).',
+        'Vendredi soir est tenu par les infirmières qui travaillent le samedi matin ; toute infirmière qui travaille le vendredi sans faire le samedi est du matin (règle demandée).',
+        'Enchaînement soir → matin le lendemain interdit, sauf vendredi soir → samedi matin (indissociable de la règle du vendredi).',
+        '2 jours de repos consécutifs dont un dimanche au minimum tous les 15 jours (garantis chaque quinzaine par le bloc samedi-dimanche des semaines sans samedi travaillé).',
+        'Jours de repos en semaine différents chaque semaine (4 à 6 configurations différentes par infirmière sur le cycle).',
+        'Week-end de 3 jours (vendredi-samedi-dimanche) pour chaque infirmière une fois par cycle.',
+    ]),
+    ('Hypothèses et points d\'attention', [
+        'La trame repose sur des journées de travail longues (2 équipes/jour) : un temps plein y représente 4 jours travaillés par semaine en moyenne dans le cycle.',
+        'Congés annuels (9 à 10 semaines/an) : à positioner en semaines dédiées ; le poste REM absorbe les remplacements pendant les CP.',
+        'Les horaires précis (heures de début/fin des phases matin/soir) restent à paramétrer selon le fonctionnement de l\'unité.',
+        'Les noms IDE 1 à IDE 8 sont à remplacer par les noms réels ; l\'ordre des semaines est modifiable sans casser les règles (cycle reproductible à l\'identique).',
+    ]),
+]
+for title, items in sections:
+    lg.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
+    c = lg.cell(row=r, column=1, value=title)
+    c.font = Font(bold=True, size=11, color='FFFFFF')
+    c.fill = F_H2
+    r += 1
+    for it in items:
+        lg.merge_cells(start_row=r, start_column=1, end_row=r, end_column=3)
+        c = lg.cell(row=r, column=1, value='• ' + it)
+        c.font = Font(size=9, color='404040')
+        c.alignment = Alignment(wrap_text=True, vertical='top')
+        lg.row_dimensions[r].height = 24
+        r += 1
+    r += 1
+
+out = '/workspace/trame_dialyse/Trame_dialyse_8_semaines.xlsx'
+wb.save(out)
+print('OK', out)
