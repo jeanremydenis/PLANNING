@@ -83,6 +83,7 @@ for w in range(1, 9):
     ch_lbl = f'{S.LABEL[ch]} (+5 j enchaînés)' if ch in S.FT else f'{S.LABEL[ch]} (+{S.contract(ch)} j enchaînés)'
     c = ws.cell(row=row, column=1,
                 value=f'SEMAINE {w}   —   REM semaine complète : {S.LABEL[S.REM[w]]}'
+                      f'   —   Samedi : 3 postés + REM : {S.LABEL[S.rem_sam(w)]}'
                       f'   —   Week-end de 3 jours : {tj_lbl}   —   Chainage semaine {w+1 if w < 8 else 1} : {ch_lbl}')
     c.fill, c.font, c.alignment = F_H1, WHITE, CENTER
     row += 1
@@ -163,7 +164,7 @@ for w in range(1, 9):
         if S.REM[w] != n:
             restpats[n].add(tuple(sorted(set(S.DAYS[:5]) - set(dn.get(n, [])))))
     for n in S.NURSES:
-        if any(weeks[w][(n, 'Samedi')] not in ('Repos', 'REM') for _ in [0]):
+        if weeks[w][(n, 'Samedi')] != 'Repos':
             sat[n].append(w)
 
 ETP = {n: ('100 %' if n in S.FT else ('80 %' if n == 'P1' else '60 %')) for n in S.NURSES}
@@ -190,7 +191,7 @@ for n in S.NURSES:
     r += 1
 c = sy.cell(row=r, column=1, value='ÉQUIPE')
 c.font = Font(bold=True)
-totals = ['', '', '8 sem.', '8 semaines', '24', sum(len(v) for v in sat.values()),
+totals = ['', '', '8 sem.', '8 semaines', '32', sum(len(v) for v in sat.values()),
           sum(g[n]['SM1'] for n in S.NURSES), sum(g[n]['SM2'] for n in S.NURSES),
           sum(g[n]['SM3'] for n in S.NURSES), sum(g[n]['UASm'] for n in S.NURSES),
           sum(g[n]['SA1'] for n in S.NURSES), sum(g[n]['SA2'] for n in S.NURSES),
@@ -211,7 +212,8 @@ notes = [
     'Chaque infirmière est planifiée sur ses jours contractuels : 100 % = 5 j/semaine, 80 % = 4 j, 60 % = 3 j (postes + REM).',
     'Les journées non postées (« en plus ») sont des journées REM : poste sans horaire attitré, en renfort/remplacement.',
     'Une infirmière différente chaque semaine est en REM toute la semaine (rotation sur les 8) ; chacune a sa semaine complète de REM.',
-    "Chaque infirmière bénéficie d'un week-end de 3 jours (samedi-dimanche-lundi) une fois par cycle, en semaine sans samedi travaillé : le lundi n'est pas posé, l'IDE enchaîne ses jours de travail (mardi → samedi) la semaine suivante.",
+    "Chaque infirmière bénéficie d'un week-end de 3 jours (samedi-dimanche-lundi) une fois par cycle, en semaine sans samedi travaillé : le lundi n'est pas posé, l'IDE enchaîne ses jours de travail la semaine suivante (5 j mardi-samedi pour les 100 %).",
+    "Toutes les IDE (temps partiels inclus) travaillent 1 samedi sur 2 : chaque samedi compte 3 postés (SM1-SM3) + 1 IDE en renfort REM (colonne samedi = REM) ; chacune fait 4 samedis par cycle, dont 3 postés et 1 REM.",
     'Repos consécutifs de 2 jours dont un dimanche garantis au minimum tous les 15 jours (samedi non travaillé une semaine sur 2 → bloc samedi-dimanche).',
     "Jours de repos variables d'une semaine à l'autre ; les congés (9-10 semaines/an) se positionnent en semaines dédiées, couvertes par la REM.",
 ]
@@ -253,15 +255,15 @@ r += 1
 sections = [
     ('Besoins couverts chaque semaine', [
         'Lundi, mercredi, vendredi : 3 infirmières le matin (SM1, SM2, UASm) et 3 le soir (SA1, SA2, UASa).',
-        'Mardi, jeudi, samedi : 3 infirmières le matin (SM1, SM2, SM3), aucun poste du soir.',
+        'Mardi, jeudi, samedi : 3 infirmières postées le matin (SM1, SM2, SM3), aucun poste du soir ; le samedi s\'ajoute 1 IDE en renfort REM (4 IDE présentes).',
         'Dimanche : unité non travaillée (colonne affichée comme les samedis non travaillés).',
         'Soit 27 postes par semaine, tous couverts par la trame.',
     ]),
     ('Règles intégrées', [
         'Travail du matin ou du soir uniquement, un seul poste par jour.',
         'Pas de travail le dimanche.',
-        '1 samedi travaillé sur 2 : semaines impaires = IDE 1-2-3, semaines paires = IDE 4-5-6 ; chaque IDE à 100 % travaille exactement 4 samedis par cycle, jamais deux de suite.',
-        'Pas de samedi travaillé pour les postes à 80 % et 60 % (24 samedis du cycle = 4 × 6 temps pleins).',
+        '1 samedi sur 2 pour TOUTES les IDE, temps partiels inclus : semaines impaires = IDE 1-2-3 + IDE 7 (80 %), semaines paires = IDE 4-5-6 + IDE 8 (60 %) ; chaque IDE fait exactement 4 samedis par cycle (3 postés + 1 REM), jamais deux de suite.',
+        'Le 4e samedi est tenu en REM (renfort sans horaire attitré) par l\'IDE qui sera en week-end de 3 jours la semaine suivante ; 32 samedis du cycle = 4 × 8 IDE.',
         "Vendredi soir est tenu par les infirmières qui travaillent le samedi matin ; toute infirmière qui travaille le vendredi sans faire le samedi est du matin (règle demandée).",
         'Enchaînement soir → matin le lendemain interdit, sauf vendredi soir → samedi matin (indissociable de la règle du vendredi).',
         '2 jours de repos consécutifs dont un dimanche au minimum tous les 15 jours (garantis par le bloc samedi-dimanche des semaines sans samedi travaillé).',

@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """Trame de travail 8 semaines - equipe dialyse.
 100% = 5 jours/semaine, 80% = 4, 60% = 3 (postes + REM).
-Week-end de 3 jours sam-dim-lun : le lundi n'est pas pose, l'IDE
-enchaine 5 jours de travail (mardi-samedi) la semaine suivante."""
+Toutes les IDE (temps partiels inclus) travaillent 1 samedi sur 2 :
+3 postes (SM1-SM3) + 1 REM-samedi par samedi, en 2 groupes de 4.
+Week-end de 3 jours sam-dim-lun : lundi non pose, chainage derriere."""
 import random
 from collections import defaultdict
 
@@ -22,18 +23,22 @@ NURSES = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'P1', 'P2']
 FT = [f'F{i}' for i in range(1, 7)]
 LABEL = {**{f'F{i}': f'IDE {i} (100%)' for i in range(1, 7)},
          'P1': 'IDE 7 (80%)', 'P2': 'IDE 8 (60%)'}
-GA, GB = ['F1', 'F2', 'F3'], ['F4', 'F5', 'F6']
-REM = {1: 'F6', 2: 'F1', 3: 'F5', 4: 'P1', 5: 'F4', 6: 'F2', 7: 'P2', 8: 'F3'}
-TROISJ = {1: 'F4', 2: 'F2', 3: 'F6', 4: 'F3', 5: 'F5', 6: 'F1', 7: 'P1', 8: 'P2'}
-CONTRACT = {**{n: 5 for n in FT}, 'P1': 4, 'P2': 3}
+GA4 = ['F1', 'F2', 'F3', 'P1']   # samedis des semaines impaires
+GB4 = ['F4', 'F5', 'F6', 'P2']   # samedis des semaines paires
+REM = {1: 'F6', 2: 'F1', 3: 'F5', 4: 'P1', 5: 'P2', 6: 'F2', 7: 'F4', 8: 'F3'}
+TROISJ = {1: 'F4', 2: 'F2', 3: 'F6', 4: 'F3', 5: 'F5', 6: 'F1', 7: 'P2', 8: 'P1'}
 
 
 def contract(n):
     return 5 if n in FT else (4 if n == 'P1' else 3)
 
 
-def sat_group(w):
-    return GA if w % 2 == 1 else GB
+def on_group(w):
+    return GA4 if w % 2 == 1 else GB4
+
+
+def off_group(w):
+    return GB4 if w % 2 == 1 else GA4
 
 
 def rot(lst, k):
@@ -42,94 +47,98 @@ def rot(lst, k):
 
 
 def prev_tj(w):
-    """IDE qui enchaine 5 jours apres son WE de 3 jours (semaine w)."""
+    """IDE qui enchaine apres son WE de 3 jours (semaine w)."""
     return TROISJ[w - 1 if w > 1 else 8]
 
 
-def chain_days(n):
-    """Jours travailles obligatoires de la semaine de chainage."""
-    if n in FT:
-        return ['Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
-    if n == 'P1':
-        return ['Mardi', 'Mercredi', 'Jeudi', 'Vendredi']
-    return ['Mardi', 'Mercredi', 'Jeudi']
+def rem_sam(w):
+    """IDE en REM le samedi de la semaine w (3e... 4e samedi)."""
+    return TROISJ[w + 1 if w < 8 else 1]
 
 
-def week_quota(w, cum_rem, rng):
+def week_quota(w):
     """Objectifs de POSTES par infirmiere pour la semaine w."""
-    sg, rem, tj = sat_group(w), REM[w], TROISJ[w]
-    ch = prev_tj(w)
-    t = {n: 0 for n in NURSES}
-    forced = {ch: len(chain_days(ch))}
-    if rem != 'P1':
-        t['P1'] = 4
-    if rem != 'P2':
-        t['P2'] = 3
-    for n, v in forced.items():
-        t[n] = v
-    others_ft = [n for n in FT if n != rem and n not in forced]
-    need = 27 - t['P1'] - t['P2'] - sum(v for n, v in forced.items() if n not in ('P1', 'P2'))
-    base = {n: 4 for n in others_ft}
-    diff = need - 4 * len(others_ft)
-    cand = [n for n in others_ft]
-    rng.shuffle(cand)
-    order_dn = sorted(cand, key=lambda n: cum_rem[n])
-    rng.shuffle(cand)
-    order_up = sorted(cand, key=lambda n: -cum_rem[n])
+    rem_full, tj, ch, rs = REM[w], TROISJ[w], prev_tj(w), rem_sam(w)
+    t = {n: None for n in NURSES}
+    t[rem_full] = 0
+    t[tj] = contract(tj)
+    t[ch] = contract(ch)
+    if rs not in FT:
+        t[rs] = 3 if rs == 'P1' else 2
+    others = [n for n in NURSES if n not in (rem_full, tj, ch, rs)]
+    for n in others:
+        if n == 'P1':
+            t[n] = 4
+        elif n == 'P2':
+            t[n] = 3
+    flex = ([rs] if rs in FT else []) + [n for n in others if n in FT]
+    need = 27 - sum(v for v in t.values() if v is not None)
+    base = {n: 4 for n in flex}
+    lo = {n: (3 if n != rs else 3) for n in flex}
+    hi = {n: (4 if n == rs else 5) for n in flex}
+    diff = need - 4 * len(flex)
     i = 0
     while diff < 0:
-        n = order_dn[i % len(order_dn)]
-        if base[n] > 3:
-            base[n] -= 1
-            diff += 1
+        moved = False
+        for n in sorted(flex, key=lambda x: i % len(flex)):
+            if diff < 0 and base[n] > lo[n]:
+                base[n] -= 1
+                diff += 1
+                moved = True
+        if not moved:
+            return None
         i += 1
-        if i > 60:
+        if i > 40:
             return None
     i = 0
     while diff > 0:
-        n = order_up[i % len(order_up)]
-        if base[n] < 5:
-            base[n] += 1
-            diff -= 1
+        moved = False
+        for n in sorted(flex, key=lambda x: i % len(flex)):
+            if diff > 0 and base[n] < hi[n]:
+                base[n] += 1
+                diff -= 1
+                moved = True
+        if not moved:
+            return None
         i += 1
-        if i > 60:
+        if i > 40:
             return None
-    for n in others_ft:
-        if not 3 <= base[n] <= 5:
-            return None
+    for n in flex:
         t[n] = base[n]
-    t[rem] = 0
     if sum(t.values()) != 27:
         return None
     return t
 
 
-def solve_week(w, rng, gcount, prev_rest, cum_rem):
-    sg, rem, tj = sat_group(w), REM[w], TROISJ[w]
-    ch = prev_tj(w)
-    workers = [n for n in NURSES if n != rem]
-    t = week_quota(w, cum_rem, rng)
+def solve_week(w, rng, gcount, cum_rem):
+    rem_full, tj, ch, rs = REM[w], TROISJ[w], prev_tj(w), rem_sam(w)
+    on, off = on_group(w), off_group(w)
+    t = week_quota(w)
     if t is None:
         return None
 
     assign = {}
     days = defaultdict(set)
+    eve = defaultdict(set)
     wcodes = defaultdict(list)
-    for code, n in zip(POSTS['Samedi'], rot(sg, w)):
+
+    posted = [n for n in on if n != rs]
+    fri_m = [n for n in off if n != rem_full]
+    for code, n in zip(POSTS['Samedi'], rot(posted, w)):
         assign[('Samedi', code)] = n
         days[n].add('Samedi')
         wcodes[n].append(code)
-    for code, n in zip(['SA1', 'SA2', 'UASa'], rot(sg, w + 1)):
+    for code, n in zip(['SA1', 'SA2', 'UASa'], rot(posted, w + 1)):
+        assign[('Vendredi', code)] = n
+        days[n].add('Vendredi')
+        eve[n].add('Vendredi')
+        wcodes[n].append(code)
+    for code, n in zip(['SM1', 'SM2', 'UASm'], rot(fri_m, w)):
         assign[('Vendredi', code)] = n
         days[n].add('Vendredi')
         wcodes[n].append(code)
 
-    sg_set = set(sg)
-    eve = defaultdict(set)
-    ch_days = set(chain_days(ch)) if ch else set()
-
-    # lundi : exactement 6 postes pour 6 disponibles (REM + chainage exclus)
-    mon_avail = [n for n in workers if n != ch]
+    mon_avail = [n for n in NURSES if n not in (rem_full, ch)]
     rng.shuffle(mon_avail)
     for code, n in zip(['SM1', 'SM2', 'UASm'], mon_avail[:3]):
         assign[('Lundi', code)] = n
@@ -141,34 +150,30 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
         eve[n].add('Lundi')
         wcodes[n].append(code)
 
-    posts = [(d, c) for d in DAYS for c in POSTS[d] if (d, c) not in assign]
+    posts = [(d, c) for d in ['Mardi', 'Mercredi', 'Jeudi'] for c in POSTS[d]]
+
+    PREV_DAY = {'Mardi': 'Lundi', 'Mercredi': 'Mardi', 'Jeudi': 'Mercredi'}
 
     def can(n, d, c):
         if d in days[n] or len(days[n]) + 1 > t[n]:
             return False
-        if d == 'Samedi':
-            return False
-        if n == ch and d not in ch_days:
-            return False
-        if d == 'Vendredi':
-            if (c in EVE) != (n in sg_set):
-                return False
-        i = DAY_IDX[d]
         if c in EVE:
-            if i + 1 < 6 and DAYS[i + 1] in days[n]:
+            if d == 'Mercredi' and 'Jeudi' in days[n]:
                 return False
-        else:
-            if i - 1 >= 0 and DAYS[i - 1] in eve[n]:
-                return False
+        elif PREV_DAY[d] in eve[n]:
+            return False
         return True
 
-    node_limit = [120000]
+    node_limit = [80000]
     filled = dict(assign)
 
     def quotas_reachable():
-        for n in workers:
-            k = len(days[n])
-            if k > t[n] or 6 - k < t[n] - k:
+        for n in NURSES:
+            if n == rem_full:
+                continue
+            k, dfs_days = len(days[n]), 3 - sum(1 for d in days[n] if d in ('Mardi', 'Mercredi', 'Jeudi'))
+            need_dfs = t[n] - (len(days[n]) - dfs_days)
+            if need_dfs > dfs_days:
                 return False
         return True
 
@@ -177,11 +182,10 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
             return False
         if not remaining:
             return True
-        if not quotas_reachable():
-            return False
         best, best_opts = None, None
         for (d, c) in remaining:
-            opts = [n for n in workers if can(n, d, c)]
+            opts = [n for n in NURSES
+                    if n != rem_full and t[n] is not None and can(n, d, c)]
             if best is None or len(opts) < len(best_opts):
                 best, best_opts = (d, c), opts
                 if len(opts) <= 1:
@@ -192,8 +196,7 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
         rest = [p for p in remaining if p != best]
         keyed = []
         for n in best_opts:
-            cost = (1.5 * gcount[n][c] + 4 * wcodes[n].count(c)
-                    + rng.random() * 1.2)
+            cost = 1.5 * gcount[n][c] + 4 * wcodes[n].count(c) + rng.random() * 1.2
             keyed.append((cost, n))
         keyed.sort()
         for _, n in keyed:
@@ -214,122 +217,143 @@ def solve_week(w, rng, gcount, prev_rest, cum_rem):
 
     if not dfs(posts):
         return None
-
-    for n in workers:
-        if len(days[n]) != t[n]:
+    for n in NURSES:
+        if n != rem_full and len([d for d in days[n]]) != t[n]:
             return None
 
-    # cellules completes : postes + REM + Repos (pas de CP)
-    week = {}
-    for (d, c), n in filled.items():
-        week[(n, d)] = c
     cells = {}
     for n in NURSES:
-        if n == rem:
+        worked = {d: c for (d, c), nn in filled.items() if nn == n}
+        if n == rem_full:
             for i, d in enumerate(DAYS):
                 cells[(n, d)] = 'REM' if i < contract(n) else 'Repos'
             continue
-        budget = contract(n) - sum(1 for (nn, d) in week if nn == n)
-        free = [d for d in DAYS if d not in ('Samedi', 'Dimanche')
-                and (n, d) not in week]
         if n == ch:
-            free = [d for d in free if d != 'Lundi']
-        order_free = free[:]
-        rng.shuffle(order_free)
-        rem_days = set()
-        for d in order_free:
-            if budget > 0:
-                rem_days.add(d)
-                budget -= 1
-        if budget > 0:
-            return None
-        for d in DAYS:
-            if (n, d) in week:
-                cells[(n, d)] = week[(n, d)]
-            elif d in rem_days:
+            cells[(n, 'Lundi')] = 'Repos'
+        budget = contract(n) - t[n]
+        if n == rs:
+            cells[(n, 'Vendredi')] = 'Repos'
+            cells[(n, 'Samedi')] = 'REM'
+            budget -= 1
+        for d in ['Mardi', 'Mercredi', 'Jeudi']:
+            if d in worked:
+                cells[(n, d)] = worked[d]
+            elif budget > 0:
                 cells[(n, d)] = 'REM'
+                budget -= 1
             else:
                 cells[(n, d)] = 'Repos'
-
-    rest_wd = {n: set(DAYS[:5]) - days[n] for n in workers}
-    rest_wd[rem] = set(DAYS[:5])
-    score = 0.0
-    for n in workers:
-        for c in set(wcodes[n]):
-            score += 0.05 * (gcount[n][c] + wcodes[n].count(c)) ** 2
-        ev = sum(wcodes[n].count(c) for c in EVE)
-        score += 0.3 * ev ** 2
-        if prev_rest.get(n) == rest_wd[n]:
-            score += 6
-    return cells, rest_wd, score
+        for d in ['Lundi', 'Vendredi', 'Samedi']:
+            if d in worked:
+                cells[(n, d)] = worked[d]
+            elif (n, d) not in cells:
+                cells[(n, d)] = 'Repos'
+        if budget > 0:
+            return None
+    return cells
 
 
 def build(seed):
     rng = random.Random(seed)
     gcount = defaultdict(lambda: defaultdict(int))
-    weeks, rests = {}, {}
-    score = 0.0
+    weeks = []
     cum_rem = defaultdict(int)
     for w in range(1, 9):
         res = None
-        for _ in range(150):
-            res = solve_week(w, rng, gcount, rests.get(w - 1, {}), cum_rem)
+        for _ in range(200):
+            res = solve_week(w, rng, gcount, cum_rem)
             if res:
                 break
         if not res:
             return None
-        cells, rest_wd, sc = res
-        weeks[w] = cells
-        rests[w] = rest_wd
-        score += sc
-        for (n, d), c in cells.items():
-            if c not in ('REM', 'Repos'):
-                gcount[n][c] += 1
-            if c == 'REM':
-                cum_rem[n] += 1
-    return weeks, score
+        cells = res
+        weeks.append(cells)
+        for n in NURSES:
+            for d in DAYS:
+                c = cells[(n, d)]
+                if c not in ('REM', 'Repos'):
+                    gcount[n][c] += 1
+                if c == 'REM':
+                    cum_rem[n] += 1
+    return weeks
 
 
 def validate(weeks):
     errs = []
     postset = {'SM1', 'SM2', 'SM3', 'UASm', 'SA1', 'SA2', 'SA3', 'UASa'}
     for w in range(1, 9):
-        week = weeks[w]
-        tj = TROISJ[w]
-        ch = prev_tj(w)
+        week = weeks[w] if isinstance(weeks, dict) else weeks[w - 1]
+        rem_full, tj, ch, rs = REM[w], TROISJ[w], prev_tj(w), rem_sam(w)
+        on, off = on_group(w), off_group(w)
         want = {(d, c) for d in DAYS for c in POSTS[d]}
         got = {(d, c) for (n, d), c in week.items() if c in postset}
         if want != got:
-            errs.append(f'S{w}: couverture incorrecte ({len(got)} vs {len(want)})')
+            errs.append(f'S{w}: couverture incorrecte')
         if any(c == 'CP' for c in week.values()):
             errs.append(f'S{w}: cellules CP interdites')
-        sg = sat_group(w)
-        sat_n = {n for (n, d), c in week.items() if d == 'Samedi' and c not in ('Repos', 'REM')}
-        if sat_n != set(sg):
-            errs.append(f'S{w}: samedis {sat_n} != {set(sg)}')
-        if any(c == 'REM' for (n, d), c in week.items() if d == 'Samedi'):
-            errs.append(f'S{w}: REM le samedi')
+        posted = {n for (n, d), c in week.items()
+                  if d == 'Samedi' and c in postset}
+        sat_rem = {n for (n, d), c in week.items()
+                   if d == 'Samedi' and c == 'REM'}
+        if posted != set(on) - {rs}:
+            errs.append(f'S{w}: samedis postes {posted} != {set(on) - {rs}}')
+        if sat_rem != {rs}:
+            errs.append(f'S{w}: REM samedi {sat_rem} != {rs}')
+        if any(week[(n, 'Samedi')] not in ('Repos',) for n in off):
+            errs.append(f'S{w}: groupe OFF travaille le samedi')
         fri_e = {n for (n, d), c in week.items() if d == 'Vendredi' and c in EVE}
-        if fri_e != set(sg):
-            errs.append(f'S{w}: vendredi soir {fri_e} != samedis {set(sg)}')
-        rem = REM[w]
+        fri_m = {n for (n, d), c in week.items()
+                 if d == 'Vendredi' and c not in ('Repos', 'REM') and c not in EVE}
+        if fri_e != set(on) - {rs}:
+            errs.append(f'S{w}: vendredi soir {fri_e} != samedis postes')
+        if fri_m != set(off) - {rem_full}:
+            errs.append(f'S{w}: vendredi matin {fri_m} != {set(off) - {rem_full}}')
         for n in NURSES:
             cells_n = {d: c for (nn, d), c in week.items() if nn == n}
             posts_n = sorted(d for d, c in cells_n.items() if c in postset)
             n_rem = sum(1 for c in cells_n.values() if c == 'REM')
-            if n == rem:
-                if posts_n or n_rem != contract(n):
-                    errs.append(f'S{w}: REM {n} incorrecte ({posts_n}, {n_rem} REM)')
+            days_n = len(posts_n) + n_rem
+            if n == rem_full:
+                if posts_n or n_rem != contract(n) or cells_n['Samedi'] != 'Repos':
+                    errs.append(f'S{w}: REM {n} incorrecte')
                 continue
-            if len(posts_n) + n_rem != contract(n):
-                errs.append(f'S{w} {n}: {len(posts_n)} postes + {n_rem} REM != {contract(n)} jours')
+            if days_n != contract(n):
+                errs.append(f'S{w} {n}: {days_n} jours != {contract(n)}')
             if len(posts_n) != len(set(posts_n)):
                 errs.append(f'S{w} {n}: 2 postes le meme jour')
             if n == ch:
-                if cells_n.get('Lundi') != 'Repos':
+                if cells_n['Lundi'] != 'Repos':
                     errs.append(f'S{w} {n}: chainage, lundi non repos')
-                if posts_n != sorted(chain_days(n)):
+                extra = sorted(d for d in posts_n if d in ('Mardi', 'Mercredi', 'Jeudi'))
+                if n in FT:
+                    ok = set(extra) == {'Mardi', 'Mercredi', 'Jeudi'} and \
+                        cells_n['Vendredi'] in EVE and cells_n['Samedi'] in postset
+                elif n == 'P1':
+                    ok = len(extra) == 2
+                else:
+                    ok = len(extra) == 1
+                if not ok:
                     errs.append(f'S{w} {n}: chainage incorrect ({posts_n})')
+            if n == rs:
+                if cells_n['Vendredi'] != 'Repos' or cells_n['Samedi'] != 'REM':
+                    errs.append(f'S{w} {n}: REM-samedi incorrecte')
+                n_mmth = sum(1 for d in ['Lundi', 'Mardi', 'Mercredi', 'Jeudi']
+                             if cells_n[d] != 'Repos')
+                want_mmth = contract(n) - 1
+                if n_mmth != want_mmth:
+                    errs.append(f'S{w} {n}: REM-samedi {n_mmth} jours lun-jeu != {want_mmth}')
+            if n == tj:
+                if cells_n['Samedi'] != 'Repos':
+                    errs.append(f'S{w} {n}: tj travaille le samedi')
+                if n in FT and any(cells_n[d] == 'Repos'
+                                   for d in ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi']):
+                    errs.append(f'S{w} {n}: tj 100% avec un jour de semaine repos')
+            if n not in (ch, tj, rs, rem_full) and n in on:
+                if cells_n['Vendredi'] not in EVE or cells_n['Samedi'] not in postset:
+                    errs.append(f'S{w} {n}: groupe ON incorrect')
+            if n in off and n not in (tj, rem_full):
+                if cells_n['Vendredi'] not in postset or cells_n['Vendredi'] in EVE:
+                    errs.append(f'S{w} {n}: groupe OFF vendredi incorrect')
         for n in NURSES:
             lst = [(d, c) for (nn, d), c in week.items()
                    if nn == n and c in postset]
@@ -347,57 +371,62 @@ def validate(weeks):
                         continue
                     if any(d2 == pv and c2 in EVE for d2, c2 in lst):
                         errs.append(f'S{w} {n}: matin {d} apres soir {pv}')
-        if sum(1 for (nn, d), c in week.items() if nn == rem and c == 'REM') != contract(rem):
-            errs.append(f'S{w}: REM {rem} incomplte')
-        if tj == ch:
-            errs.append(f'S{w}: tj et chainage meme infirmiere')
+        if tj == ch or tj == rs or tj == rem_full or ch == rs or ch == rem_full or rs == rem_full:
+            errs.append(f'S{w}: conflit de roles')
     for n in NURSES:
-        ws = sorted(w for w in range(1, 9)
-                    if any((n, d) in weeks[w] and weeks[w][(n, d)] in postset
-                           and d == 'Samedi' for d in DAYS))
-        if n in FT:
-            exp = [w for w in range(1, 9) if w % 2 == (1 if n in GA else 0)]
-            if ws != exp:
-                errs.append(f'{n}: samedis {ws} != {exp}')
-        elif ws:
-            errs.append(f'{n}: travaille le samedi {ws}')
-    if sorted(REM.values()) != sorted(NURSES):
-        errs.append('REM: rotation incorrecte')
-    for w in range(1, 9):
-        if REM[w] == TROISJ[w] or REM[w] == prev_tj(w):
-            errs.append(f'S{w}: conflit REM / WE3j / chainage')
-    for n in NURSES:
-        ws = [w for w in range(1, 9) if TROISJ[w] == n]
-        if len(ws) != 1:
-            errs.append(f'{n}: WE 3j semaines {ws}')
+        sat_on = [w for w in range(1, 9)
+                  if (weeks[w] if isinstance(weeks, dict) else weeks[w - 1])[(n, 'Samedi')] != 'Repos']
+        exp = [w for w in range(1, 9) if n in on_group(w)]
+        if sat_on != exp:
+            errs.append(f'{n}: samedis {sat_on} != {exp}')
+        rs_ws = [w for w in range(1, 9) if rem_sam(w) == n]
+        if len(rs_ws) != 1:
+            errs.append(f'{n}: REM-samedi semaines {rs_ws}')
+        rem_ws = [w for w in range(1, 9) if REM[w] == n]
+        tj_ws = [w for w in range(1, 9) if TROISJ[w] == n]
+        if len(rem_ws) != 1 or len(tj_ws) != 1:
+            errs.append(f'{n}: REM {rem_ws} / WE3j {tj_ws}')
+        for w in range(1, 9):
+            if REM[w] == TROISJ[w] or REM[w] == rem_sam(w) or TROISJ[w] == rem_sam(w) \
+                    or prev_tj(w) == rem_sam(w) or prev_tj(w) == REM[w]:
+                errs.append(f'S{w}: chevauchement de roles')
     return errs
 
 
 def main():
-    best = None
     import time
+    import json
+    best = None
     t0 = time.time()
     for seed in range(300):
         r = build(seed)
         if r is None:
             continue
-        weeks, score = r
-        errs = validate(weeks)
+        errs = validate(r)
         if errs:
             print(f'seed {seed}: INVALIDE: {errs[:3]}', flush=True)
             continue
+        gcount = defaultdict(lambda: defaultdict(int))
+        score = 0.0
+        for cells in r:
+            for n in NURSES:
+                codes = [cells[(n, d)] for d in DAYS if cells[(n, d)] not in ('REM', 'Repos')]
+                for c in set(codes):
+                    score += 0.05 * (gcount[n][c] + codes.count(c)) ** 2
+                    gcount[n][c] += codes.count(c)
+                ev = sum(codes.count(c) for c in EVE)
+                score += 0.3 * ev ** 2
         if best is None or score < best[1]:
-            best = (weeks, score, seed)
+            best = (r, score, seed)
             print(f'seed {seed}: score {score:.1f} [{time.time()-t0:.0f}s]', flush=True)
-        if best[1] < 95 or time.time() - t0 > 420:
+        if best[1] < 60 or time.time() - t0 > 420:
             break
     if best is None:
         raise SystemExit('Aucune trame valide trouvee')
     weeks, score, seed = best
     print(f'RETENUE seed {seed} score {score:.1f}')
-    import json
-    out = {str(w): {f'{n}|{d}': c for (n, d), c in weeks[w].items()}
-           for w in weeks}
+    out = {str(w): {f'{n}|{d}': c for (n, d), c in weeks[w - 1].items()}
+           for w in range(1, 9)}
     with open('/workspace/trame_dialyse/trame.json', 'w') as f:
         json.dump(out, f, indent=1, ensure_ascii=False)
     return weeks
